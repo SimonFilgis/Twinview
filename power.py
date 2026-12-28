@@ -54,6 +54,7 @@ def reconcile(link,desired,valid_request=lambda:True,manual=False):
    link.ready()
    if not valid_request():return 'cancelled'
    if state(link)!=actual:return 'state changed'
+  except PermissionError:return 'pair in Twinview'
   except Exception:
    if desired:wake(link.ip,link.hw)
    continue

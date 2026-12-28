@@ -8,6 +8,7 @@ from PyQt6.QtSvg import QSvgRenderer
 base=Path(__file__).resolve().parent
 data=base
 sys.path.insert(0,str(data/'lib'))
+import tempfile
 import websocket
 import power
 os.umask(0o077)
@@ -33,10 +34,18 @@ def icon(name,color='#e7edf5'):
  p=QPainter(pix)
  QSvgRenderer(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{paths[name]}" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'.encode()).render(p)
  p.end();return QIcon(pix)
+pair_dir=Path.home()/'.local/share/twinview'
+def store_token(path,value):
+ value=str(value).strip()
+ if not value or value=='None':return
+ path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+ with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False) as f:
+  f.write(value)
+ os.replace(f.name,path)
 class Link(QObject):
  result=pyqtSignal(str,str,str)
  def __init__(self,n,background=False):
-  super().__init__();self.n=n;self.ip=power.address(n);self.hw=mac[n];self.q=queue.Queue(48);self.ws=None;self.checking=False;self.last=0;self.dead=threading.Event()
+  super().__init__();self.n=n;self.ip=power.address(n);self.hw=mac[n];self.background=background;self.q=queue.Queue(48);self.ws=None;self.checking=False;self.last=0;self.dead=threading.Event()
   if not background:threading.Thread(target=self.worker,daemon=True).start()
  def check(self):
   c=http.client.HTTPConnection(self.ip,8001,timeout=2)
@@ -72,13 +81,15 @@ class Link(QObject):
    except Exception:pass
   self.close_tv();self.check();self.connect_tv()
  def connect_tv(self):
-  token=data/('token'+self.n)
+  token=pair_dir/('token'+self.n)
   url='wss://'+self.ip+':8002/api/v2/channels/samsung.remote.control?name='+base64.b64encode(b'Linux Desktop').decode()
-  if token.exists():url+='&token='+token.read_text().strip()
+  saved=token.read_text().strip() if token.exists() else ''
+  if saved:url+='&token='+saved
+  elif self.background:raise PermissionError('Pair in Twinview first')
   self.ws=websocket.create_connection(url,timeout=8,sslopt={'cert_reqs':ssl.CERT_NONE},http_no_proxy=[self.ip])
   reply=json.loads(self.ws.recv())
   if reply['event']!='ms.channel.connect':raise PermissionError()
-  if 'token' in reply['data']:token.write_text(str(reply['data']['token']))
+  if 'token' in reply['data']:store_token(token,reply['data']['token'])
   self.ws.settimeout(None)
   self.dead=threading.Event();self.pong=threading.Event()
   threading.Thread(target=self.listen,args=(self.ws,self.dead,self.pong),daemon=True).start()
@@ -86,7 +97,7 @@ class Link(QObject):
   self.ws.send(json.dumps(dict(method='ms.remote.control',params=dict(Cmd='Click',DataOfCmd='KEY_'+key,Option='false',TypeOfRemote='SendRemoteKey'))))
   self.last=time.monotonic()
  def worker(self):
-  if (data/('token'+self.n)).exists():
+  if (pair_dir/('token'+self.n)).exists():
    try:self.ready();self.last=time.monotonic()
    except Exception:self.close_tv()
   while True:
