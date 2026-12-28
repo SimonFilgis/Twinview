@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+token*
+lib/
+.venv/
+screens.json
+*.log

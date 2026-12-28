@@ -1,0 +1,12 @@
+[Unit]
+Description=Twinview Samsung display sleep and wake
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u %h/.local/share/twinview/follow.py
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=graphical-session.target
