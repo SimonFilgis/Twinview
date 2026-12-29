@@ -34,33 +34,63 @@ def renderer(ip):
   c.request('GET','/dmr');return c.getresponse().status==200
  except (OSError,http.client.HTTPException):return False
  finally:c.close()
+
 def state(link):
  reported=link.check()
- if reported=='on' or renderer(link.ip):return 'on'
- return reported
+ media=renderer(link.ip)
+ if media and reported=='on':return 'on'
+ if not media and reported in ('standby','off'):return 'standby'
+ return 'uncertain'
+
 def reconcile(link,desired,valid_request=lambda:True,manual=False):
- # Only send one toggle per transition. Never retry a toggle after an ambiguous send.
- for delay in (([0,1,2] if manual else [0,2,4,8,15,30,60,120]) if desired else [0,1]):
+ # A power key is a toggle. A single event must never send a second one.
+ goal='on' if desired else 'standby'
+ delays=[0,1,1,2,3,5,8,12,20,30] if desired else [0,1,2,3,5]
+ if manual:delays=delays[:5]
+ sent=False
+ denied=False
+ last_attempt=len(delays)-1
+ previous=None
+ confirmed=0
+ for attempt,delay in enumerate(delays):
   if delay:time.sleep(delay)
   if not valid_request():return 'cancelled'
   try:actual=state(link)
+  except json.JSONDecodeError:actual='unavailable'
   except ValueError:return 'check TV address'
-  except Exception:
-   if desired:wake(link.ip,link.hw)
+  except Exception:actual='unavailable'
+  if not valid_request():return 'cancelled'
+  if actual!=previous:
+   print(getattr(link,'n','TV'),goal,'observed',actual,flush=True)
+   previous=actual
+  if actual==goal:
+   confirmed+=1
+   if confirmed==1 and attempt==last_attempt:delays.append(1)
+   if confirmed>=2:return ('verified ' if sent else 'already ')+goal
    continue
-  if actual==('on' if desired else 'standby'):return 'already '+actual
-  if actual not in ('standby','on'):return 'unknown state'
+  confirmed=0
+  if desired and (actual!='standby' or denied or (sent and attempt>=2)):
+   wake(link.ip,link.hw)
+  if actual not in ('standby','on') or sent or denied:continue
   try:
    link.ready()
    if not valid_request():return 'cancelled'
-   if state(link)!=actual:return 'state changed'
-  except PermissionError:return 'pair in Twinview'
-  except Exception:
-   if desired:wake(link.ip,link.hw)
+   if state(link)!=actual:continue
+  except PermissionError:
+   denied=True
+   print(getattr(link,'n','TV'),'IP remote approval required',flush=True)
+   if not desired:return 'pair in Twinview'
+   continue
+  except Exception as exc:
+   print(getattr(link,'n','TV'),'connection',type(exc).__name__,flush=True)
+   link.close_tv()
+   if desired and valid_request():wake(link.ip,link.hw)
    continue
   if not valid_request():return 'cancelled'
-  link.press('POWER')
-  time.sleep(2)
-  try:return 'reported '+state(link)
-  except Exception:return 'sent, offline'
+  sent=True
+  print(getattr(link,'n','TV'),'sending one power key for',goal,flush=True)
+  try:link.press('POWER')
+  except Exception:pass
+ if denied:return 'pair in Twinview'
+ if sent:return 'power key unconfirmed'
  return 'TV unavailable'

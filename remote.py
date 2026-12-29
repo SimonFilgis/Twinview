@@ -53,7 +53,7 @@ class Link(QObject):
    c.request('GET','/api/v2/')
    d=json.load(c.getresponse())['device']
    if d['wifiMac'].replace(':','').lower()!=self.hw:raise ValueError('Address changed')
-   return d['PowerState']
+   return str(d.get('PowerState') or 'unknown').strip().lower()
   finally:c.close()
  def poll(self):
   if self.checking:return
@@ -87,7 +87,9 @@ class Link(QObject):
   if saved:url+='&token='+saved
   elif self.background:raise PermissionError('Pair in Twinview first')
   self.ws=websocket.create_connection(url,timeout=8,sslopt={'cert_reqs':ssl.CERT_NONE},http_no_proxy=[self.ip])
-  reply=json.loads(self.ws.recv())
+  try:reply=json.loads(self.ws.recv())
+  except websocket.WebSocketTimeoutException as exc:
+   raise PermissionError('TV approval timed out') from exc
   if reply['event']!='ms.channel.connect':raise PermissionError()
   if 'token' in reply['data']:store_token(token,reply['data']['token'])
   self.ws.settimeout(None)
@@ -97,9 +99,7 @@ class Link(QObject):
   self.ws.send(json.dumps(dict(method='ms.remote.control',params=dict(Cmd='Click',DataOfCmd='KEY_'+key,Option='false',TypeOfRemote='SendRemoteKey'))))
   self.last=time.monotonic()
  def worker(self):
-  if (pair_dir/('token'+self.n)).exists():
-   try:self.ready();self.last=time.monotonic()
-   except Exception:self.close_tv()
+  # Opening the window alone must never initiate IP remote approval.
   while True:
    try:key,stamp=self.q.get(timeout=10)
    except queue.Empty:
