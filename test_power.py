@@ -59,3 +59,15 @@ class PowerTests(unittest.TestCase):
   self.renderer.side_effect=[False,True,True,True]
   self.assertEqual(power.reconcile(self.link,True),'already on')
   self.link.press.assert_not_called()
+ def test_manual_wake_without_renderer(self):
+  self.link.check.side_effect=[TimeoutError(),'on','on']
+  self.renderer.return_value=False
+  self.assertEqual(power.reconcile(self.link,True),'TV reports on, media service unavailable')
+  self.wake.assert_called_once()
+  self.link.ready.assert_not_called()
+  self.link.press.assert_not_called()
+ def test_no_blind_sleep_without_renderer(self):
+  self.link.check.return_value='on'
+  self.renderer.return_value=False
+  power.reconcile(self.link,False)
+  self.link.press.assert_not_called()

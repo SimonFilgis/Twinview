@@ -38,7 +38,7 @@ def renderer(ip):
 def state(link):
  reported=link.check()
  media=renderer(link.ip)
- if media and reported=='on':return 'on'
+ if reported=='on':return 'on' if media else 'reported on'
  if not media and reported in ('standby','off'):return 'standby'
  return 'uncertain'
 
@@ -63,8 +63,9 @@ def reconcile(link,desired,valid_request=lambda:True,manual=False):
   if actual!=previous:
    print(getattr(link,'n','TV'),goal,'observed',actual,flush=True)
    previous=actual
-  if actual==goal:
+  if actual==goal or (desired and actual=='reported on'):
    confirmed+=1
+   if confirmed>=2 and actual=='reported on':return 'TV reports on, media service unavailable'
    if confirmed==1 and attempt==last_attempt:delays.append(1)
    if confirmed>=2:return ('verified ' if sent else 'already ')+goal
    continue
