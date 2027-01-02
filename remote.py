@@ -11,6 +11,7 @@ sys.path.insert(0,str(data/'lib'))
 import tempfile
 import websocket
 import power
+import desktop
 os.umask(0o077)
 mac={k:v['mac'] for k,v in power.screens.items()}
 mint='#73ead1'
@@ -112,8 +113,8 @@ class Link(QObject):
    try:
     if time.monotonic()-stamp>12:
      self.result.emit(self.n,key,'Timed out · retry');continue
-    if key=='wake':
-     self.result.emit(self.n,key,power.reconcile(self,True,manual=True));continue
+    if key in ('wake','off'):
+     self.result.emit(self.n,key,power.reconcile(self,key=='wake',manual=True));continue
     if key=='POWER' and (not self.ws or self.dead.is_set()):
      try:self.check()
      except OSError:
@@ -190,7 +191,7 @@ class Remote(QWidget):
   QPushButton{background:#252c39;border:1px solid #323b4b;border-radius:13px;font-weight:500;padding:0 8px}
   QPushButton:hover{background:#354054;border-color:#53617a} QPushButton:pressed{background:#44526a}
   QPushButton:focus{border:1px solid #91b9d1} QPushButton:disabled{color:#818897}
-  QLabel{background:transparent} QLineEdit{padding:7px;border:1px solid #778899}''')
+  QCheckBox::indicator:unchecked{width:12px;height:12px;border:1px solid #91a1b7;border-radius:3px} QLabel{background:transparent} QLineEdit{padding:7px;border:1px solid #778899}''')
   v=QVBoxLayout(self);v.setContentsMargins(21,19,21,17);v.setSpacing(12)
   def row():
    h=QHBoxLayout();h.setSpacing(9);v.addLayout(h);return h
@@ -228,7 +229,9 @@ class Remote(QWidget):
   self.feedback=label('','color:#cad6e5;font:13px Roboto');self.feedback.setAlignment(Qt.AlignmentFlag.AlignCenter);v.addWidget(self.feedback)
   h=row();self.follow=QCheckBox('Follow Fedora displays');self.follow.setChecked(self.settings.value('follow',True,type=bool))
   self.follow.toggled.connect(self.set_follow);h.addWidget(self.follow);h.addStretch()
-  h.addWidget(label('Sleep · Wake · Reconnect','color:#9eacc1;font:12px Roboto'))
+  self.autostart=QCheckBox('Autostart at login');desktop.bind(self.autostart);h.addWidget(self.autostart)
+  self.autotimer=QTimer(self);self.autotimer.timeout.connect(lambda:desktop.sync(self.autostart));self.autotimer.start(750)
+  self.pending_power=set()
   self.hint=label('','color:#9eacc1;font:13px Roboto');v.addWidget(self.hint)
   self.hints()
   for sequence,n in [('1',0),('2',1),('3',2),('B','both')]:
@@ -295,7 +298,21 @@ class Remote(QWidget):
  def poll(self):
   for l in self.links.values():
    l.poll()
+ def quick_power(self,key):
+  if self.pending_power:return
+  self.pending_power=set(self.order)
+  self.quick_results={}
+  for n in self.order:
+   if self.links[n].q.full():self.result(n,key,'Busy')
+   else:self.links[n].q.put((key,time.monotonic()))
  def result(self,n,key,msg):
+  if key in ('wake','off') and n in self.pending_power:
+   self.quick_results[n]=msg
+   self.pending_power.discard(n)
+   if not self.pending_power:
+    text='\n'.join(self.cards[k].title+' · '+self.quick_results[k] for k in self.order)
+    tray=getattr(QApplication.instance(),'twintray',None)
+    if tray:tray.showMessage('Twinview',text)
   if key=='check':
    c=self.cards[n];c.state='Reachable' if msg in ('on','standby') else msg;c.setToolTip(c.ip+' · Samsung reports '+msg+'\nPower readings can be inaccurate.');c.update()
   else:
@@ -311,4 +328,7 @@ class Remote(QWidget):
    if l.q.full() or (key=='POWER' and not l.q.empty()):self.feedback.setText('Busy · try again');continue
    l.q.put((key,time.monotonic()))
 if __name__=='__main__':
- app=QApplication(sys.argv);app.setStyle('Fusion');app.setDesktopFileName('local.twinview.Remote');window=Remote();window.show();sys.exit(app.exec())
+ if '--quick' in sys.argv and os.environ.get('DISPLAY'):os.environ['QT_QPA_PLATFORM']='xcb'
+ app=QApplication(sys.argv);app.setStyle('Fusion');app.setDesktopFileName('local.twinview.Remote')
+ if '--quick' in sys.argv:desktop.quick()
+ else:sys.exit(desktop.start(app,Remote))

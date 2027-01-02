@@ -22,3 +22,16 @@ systemctl --user enable --now twinview-follow.service
 Uncheck **Follow Fedora displays** to pause automation. To stop the service entirely, run `systemctl --user disable --now twinview-follow.service`.
 
 Use on a trusted LAN. The TV WebSocket accepts self-signed certificates. Keep pairing tokens and screens.json private. Samsung power reports can be stale. The watcher also checks the media renderer before toggling power. Deep standby wake depends on TV network availability.
+
+## Taskbar power menu
+
+On KDE, install the quick launcher from the application directory and pin **Twinview Power** to your task manager.
+
+```sh
+mkdir -p "$HOME/.local/share/applications"
+sed "s|@BASE@|$PWD|g" local.twinview.Quick.desktop.in > "$HOME/.local/share/applications/local.twinview.Quick.desktop"
+```
+
+Select **Power off all TVs** to request standby for every configured screen. Twinview checks the reported state before sending a power key. Screens with conflicting readings are left alone. **Wake all TVs** requests power on. Closing the window keeps the remote in the system tray. Right-click the tray icon for the same commands or to quit.
+
+**Autostart at login** starts the remote in the tray. It defaults to off and is independent of the Fedora display watcher. The quick menu uses XWayland for pointer positioning when available.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Twinview Power
+Comment=Turn off or wake all TVs
+Exec=/usr/bin/python3 "@BASE@/remote.py" --quick
+Icon=@BASE@/twinview.svg
+Terminal=false
+Categories=Utility;Qt;
+StartupNotify=false
